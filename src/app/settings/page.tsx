@@ -16,6 +16,13 @@ import {
 } from '@/lib/quickActions';
 
 export default function SettingsPage() {
+  // Whether the assistant runs on the storefront at all. It saves the moment it
+  // is clicked rather than behind a Save button: a merchant switching the
+  // widget off usually wants it off now.
+  const [enabled, setEnabled] = useState(true);
+  const [savingEnabled, setSavingEnabled] = useState(false);
+  const [enabledError, setEnabledError] = useState<string | null>(null);
+
   const [number, setNumber] = useState('');
   // Saves on its own, like the chat buttons: it is on every plan, so it must
   // not run into the WhatsApp plan gate.
@@ -53,6 +60,7 @@ export default function SettingsPage() {
         const d = await res.json().catch(() => ({}));
         if (!res.ok) setError(d.error ?? 'Failed to load settings');
         else {
+          setEnabled(d.widgetEnabled !== false);
           setNumber(d.whatsappNumber ?? '');
           setEmail(d.supportEmail ?? '');
           if (d.handoffMode) setHandoff(d.handoffMode);
@@ -67,6 +75,33 @@ export default function SettingsPage() {
       }
     })();
   }, []);
+
+  async function saveEnabled(next: boolean) {
+    // Shown as switched straight away, then put back if the save fails, so the
+    // merchant is never told the widget is off while it is still serving.
+    const previous = enabled;
+    setEnabled(next);
+    setSavingEnabled(true);
+    setEnabledError(null);
+    try {
+      const res = await apiFetch('/api/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ widgetEnabled: next }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setEnabled(previous);
+        setEnabledError(d.error ?? 'Could not save');
+      } else if (typeof d.widgetEnabled === 'boolean') {
+        setEnabled(d.widgetEnabled);
+      }
+    } catch (e: any) {
+      setEnabled(previous);
+      setEnabledError(e?.message ?? 'Could not reach server');
+    } finally {
+      setSavingEnabled(false);
+    }
+  }
 
   async function save() {
     setSaving(true);
@@ -211,6 +246,44 @@ export default function SettingsPage() {
   return (
     <Page title="Settings">
       <Layout>
+        <Layout.AnnotatedSection
+          title="Pause the assistant"
+          description="Switch Zappy off on your storefront without uninstalling it. Your settings, FAQs and past conversations are all kept, and switching it back on takes effect on the next page load."
+        >
+          <Card>
+            <BlockStack gap="400">
+              {enabledError && (
+                <Banner tone="critical" onDismiss={() => setEnabledError(null)}>
+                  <p>{enabledError}</p>
+                </Banner>
+              )}
+              {loading ? (
+                <SkeletonBodyText lines={2} />
+              ) : (
+                <BlockStack gap="300">
+                  <Checkbox
+                    label="Show the assistant on my storefront"
+                    helpText={
+                      enabled
+                        ? 'Customers can see and use the chat.'
+                        : 'Paused. The chat is hidden from your storefront, and nothing is lost.'
+                    }
+                    checked={enabled}
+                    disabled={savingEnabled}
+                    onChange={(v) => saveEnabled(v)}
+                  />
+                  {!enabled && (
+                    <Text as="p" tone="subdued">
+                      No need to uninstall — leave it paused for as long as you like and
+                      turn it back on whenever you are ready.
+                    </Text>
+                  )}
+                </BlockStack>
+              )}
+            </BlockStack>
+          </Card>
+        </Layout.AnnotatedSection>
+
         <Layout.AnnotatedSection
           title="Chat buttons"
           description="The buttons customers see under the chat. Turn off anything your store doesn't offer — a store that never cancels orders shouldn't invite the question."

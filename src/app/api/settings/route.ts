@@ -22,6 +22,7 @@ export async function GET(req: NextRequest) {
 
     const [row] = await db
       .select({
+        widgetEnabled: schema.shops.widgetEnabled,
         whatsappNumber: schema.shops.whatsappNumber,
         supportEmail: schema.shops.supportEmail,
         handoffMode: schema.shops.handoffMode,
@@ -39,6 +40,8 @@ export async function GET(req: NextRequest) {
       : false;
 
     return NextResponse.json({
+      // A shop with no row yet has never been paused, so it is running.
+      widgetEnabled: row?.widgetEnabled ?? true,
       whatsappNumber: row?.whatsappNumber ?? '',
       supportEmail: row?.supportEmail ?? '',
       handoffMode: parseHandoff(row?.handoffMode),
@@ -62,6 +65,15 @@ export async function PUT(req: NextRequest) {
     // the WhatsApp plan gate. Only the keys actually sent are written.
     const updates: Partial<typeof schema.shops.$inferInsert> = {};
     let digits: string | undefined;
+
+    // Pausing is never plan-gated. A merchant who cannot find a way to switch
+    // the widget off uninstalls instead, which is a far worse outcome than a
+    // paused shop - and that is exactly what happened before this existed.
+    let widgetEnabled: boolean | undefined;
+    if ('widgetEnabled' in payload) {
+      widgetEnabled = payload.widgetEnabled !== false;
+      updates.widgetEnabled = widgetEnabled;
+    }
 
     if ('whatsappNumber' in payload) {
       // Saving is itself a paid action — otherwise a Free shop could store a
@@ -132,6 +144,7 @@ export async function PUT(req: NextRequest) {
       .where(eq(schema.shops.shopDomain, shopDomain));
 
     return NextResponse.json({
+      ...(widgetEnabled !== undefined ? { widgetEnabled } : {}),
       ...(digits !== undefined ? { whatsappNumber: digits } : {}),
       ...(supportEmail !== undefined ? { supportEmail } : {}),
       ...(handoffMode ? { handoffMode } : {}),

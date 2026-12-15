@@ -167,6 +167,17 @@
     fetch(configUrl, { method: 'GET' })
       .then(function (r) { return r.json(); })
       .then(function (cfg) {
+        // The merchant has paused the assistant from the app's Settings page.
+        // Everything is taken off the page rather than hidden, so a shopper
+        // cannot reach the chat through a stray keyboard focus, and nothing
+        // further is set up. Only an explicit false pauses: a config read that
+        // fails or answers without the field leaves the widget running.
+        if (cfg && cfg.enabled === false) {
+          if (launcher.parentNode) launcher.parentNode.removeChild(launcher);
+          if (panel.parentNode) panel.parentNode.removeChild(panel);
+          if (pop && pop.parentNode) pop.parentNode.removeChild(pop);
+          return;
+        }
         if (cfg && cfg.branding === false) byMark.style.display = 'none';
         if (cfg && cfg.suggestions && cfg.suggestions.length) {
           SUGGESTIONS = cfg.suggestions.filter(function (q) {

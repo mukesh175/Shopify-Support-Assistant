@@ -37,7 +37,10 @@ export async function GET(req: NextRequest) {
   // Paid features fail closed: if we cannot confirm the plan, keep them off.
   // `whatsapp` carries the number itself, so a shop without handoff never
   // receives it at all — it cannot be recovered from the page source.
+  // `enabled` fails OPEN, unlike the paid features below: a shop that has not
+  // paused the widget must never lose it because one config read went wrong.
   const fallback = {
+    enabled: true,
     branding: true,
     whatsapp: null as string | null,
     photos: false,
@@ -67,6 +70,7 @@ export async function GET(req: NextRequest) {
     // so the setting is honoured even for a shop whose token has gone stale.
     const [buttons] = await db
       .select({
+        widgetEnabled: schema.shops.widgetEnabled,
         quickActions: schema.shops.quickActions,
         widgetLastSeenAt: schema.shops.widgetLastSeenAt,
         supportEmail: schema.shops.supportEmail,
@@ -88,6 +92,14 @@ export async function GET(req: NextRequest) {
         .set({ widgetLastSeenAt: new Date() })
         .where(eq(schema.shops.shopDomain, shopDomain))
         .catch(() => { /* a missed heartbeat must never cost the shopper their widget */ });
+    }
+
+    // A paused shop is answered here and nothing else runs: no plan lookup, no
+    // Admin API calls, no products leaving the store. The heartbeat above still
+    // fires, so the merchant's Home page keeps reporting the embed as switched
+    // on - it is paused, not uninstalled.
+    if (buttons && buttons.widgetEnabled === false) {
+      return NextResponse.json({ ...fallback, enabled: false });
     }
 
     const token = await getShopToken(shopDomain);
@@ -178,6 +190,7 @@ export async function GET(req: NextRequest) {
       }
     }
     return NextResponse.json({
+      enabled: true,
       branding, whatsapp, photos, productExamples, suggestions, actions,
       featured,
       // Read outside the plan check, unlike the WhatsApp number: this one is
